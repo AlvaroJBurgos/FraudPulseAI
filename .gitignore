@@ -1,0 +1,4 @@
+/.tools/
+/action-processor/target/
+/fraud-detection/fraud-detection
+/fraud-detection/fraud-detection.exe
