@@ -67,6 +67,41 @@ The API accepts a transaction ID, an amount in USD cents, the billing and purcha
 
 A score of 60 or higher produces `BLOCK`. The rules are a baseline for the synthetic demo. Spring Boot returns the original decision when the same transaction is submitted again. A different transaction with the same ID receives HTTP 409. If Spring Boot is unavailable, Go returns HTTP 503. The caller can retry with the same transaction ID.
 
+## Synthetic data for model development
+
+The dataset in `model/data/synthetic_transactions.jsonl` contains one labeled transaction per line. Labels are assigned by the simulated scenario. Legitimate purchases while traveling and fraudulent purchases from a familiar device can share signals, which lets us compare a model against the Go rules on cases where they can make mistakes.
+
+| Split | Transactions | Fraud labels |
+| --- | ---: | ---: |
+| Train | 4,200 | 210 |
+| Validation | 900 | 45 |
+| Test | 900 | 45 |
+
+Use the amount in cents, country mismatch, and new-device flag as model inputs. `isFraud` is the target, `split` identifies the data partition, and `scenario` describes the simulated case for evaluation. Reserve the test split until after choosing a model and threshold. All metrics on this dataset describe simulated behavior.
+
+### Set up Python and regenerate the data
+
+Use Python 3.14. From the project root in PowerShell, create the environment and install the model dependency.
+
+```powershell
+python -m venv .\model\.venv
+.\model\.venv\Scripts\python.exe -m pip install -r .\model\requirements.txt
+.\model\.venv\Scripts\python.exe .\model\generate_transactions.py
+```
+
+The generator uses seed `42` by default to reproduce the included file. Pass `--seed` and `--output` to create a new sample in a separate file.
+
+### Send a sample to Go
+
+With the Go and Spring Boot services running, submit the nested `transaction` object and inspect its simulated label alongside the rule decision.
+
+```powershell
+$sample = Get-Content .\model\data\synthetic_transactions.jsonl -TotalCount 1 | ConvertFrom-Json
+$sample | Select-Object isFraud, scenario
+$body = ConvertTo-Json -InputObject $sample.transaction -Compress
+Invoke-RestMethod -Uri http://127.0.0.1:8080/transactions -Method Post -ContentType 'application/json' -Body $body
+```
+
 ## Planned Google Cloud architecture
 
 ```mermaid
