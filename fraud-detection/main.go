@@ -21,6 +21,13 @@ type decisionProposal struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "score-jsonl" {
+		if err := scoreTransactions(os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	addr := os.Getenv("FRAUD_LISTEN_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
@@ -113,5 +120,28 @@ func recordDecision(ctx context.Context, client *http.Client, url string, tx tra
 		return result, nil
 	default:
 		return decision{}, fmt.Errorf("action processor returned HTTP %d", response.StatusCode)
+	}
+}
+
+func scoreTransactions(input io.Reader, output io.Writer) error {
+	decoder := json.NewDecoder(input)
+	decoder.DisallowUnknownFields()
+	encoder := json.NewEncoder(output)
+
+	for row := 1; ; row++ {
+		var tx transaction
+		err := decoder.Decode(&tx)
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read transaction %d: %w", row, err)
+		}
+		if !tx.valid() {
+			return fmt.Errorf("invalid transaction at row %d", row)
+		}
+		if err := encoder.Encode(assess(tx)); err != nil {
+			return fmt.Errorf("write decision for row %d: %w", row, err)
+		}
 	}
 }
