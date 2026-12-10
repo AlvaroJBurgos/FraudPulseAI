@@ -6,7 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import confusion_matrix, roc_curve
 from sklearn.tree import DecisionTreeClassifier
 
@@ -116,11 +116,11 @@ def count_and_rate(count: int, total: int) -> str:
 
 def print_comparison(title: str, results: list[tuple[str, Results]]) -> None:
     print(f"\n{title}")
-    print(f"{'Scorer':<16} {'Fraud caught (recall)':>22} {'Legitimate blocked':>22}")
+    print(f"{'Scorer':<18} {'Fraud caught (recall)':>22} {'Legitimate blocked':>22}")
     for name, result in results:
         recall = count_and_rate(result.fraud_caught, result.fraud_total)
         false_positive_rate = count_and_rate(result.legitimate_blocked, result.legitimate_total)
-        print(f"{name:<16} {recall:>22} {false_positive_rate:>22}")
+        print(f"{name:<18} {recall:>22} {false_positive_rate:>22}")
 
 
 def main() -> None:
@@ -129,10 +129,13 @@ def main() -> None:
         "--dataset", type=Path, default=DEFAULT_OUTPUT, help="Generated JSON Lines dataset"
     )
     parser.add_argument("--include-forest", action="store_true", help="Include a random forest")
+    parser.add_argument("--include-boosting", action="store_true", help="Include gradient boosting")
     args = parser.parse_args()
     splits = load_splits(args.dataset)
 
-    models: list[tuple[str, DecisionTreeClassifier | RandomForestClassifier]] = [
+    models: list[
+        tuple[str, DecisionTreeClassifier | RandomForestClassifier | HistGradientBoostingClassifier]
+    ] = [
         ("Decision tree", DecisionTreeClassifier(max_depth=3, min_samples_leaf=30, random_state=42))
     ]
     if args.include_forest:
@@ -141,6 +144,19 @@ def main() -> None:
                 "Random forest",
                 RandomForestClassifier(
                     n_estimators=200, max_depth=6, min_samples_leaf=30, random_state=42
+                ),
+            )
+        )
+    if args.include_boosting:
+        models.append(
+            (
+                "Gradient boosting",
+                HistGradientBoostingClassifier(
+                    max_iter=100,
+                    max_leaf_nodes=7,
+                    min_samples_leaf=30,
+                    early_stopping=False,
+                    random_state=42,
                 ),
             )
         )
