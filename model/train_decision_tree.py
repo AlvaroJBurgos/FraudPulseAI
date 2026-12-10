@@ -6,6 +6,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import confusion_matrix, roc_curve
 from sklearn.tree import DecisionTreeClassifier
 
@@ -113,44 +114,68 @@ def count_and_rate(count: int, total: int) -> str:
     return f"{count}/{total} ({count / total:.1%})"
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Compare a decision tree with the Go fraud rules.")
-    parser.add_argument("--dataset", type=Path, default=DEFAULT_OUTPUT, help="Generated JSON Lines dataset")
-    splits = load_splits(parser.parse_args().dataset)
-
-    train_features, train_labels = model_inputs(splits["train"])
-    tree = DecisionTreeClassifier(max_depth=3, min_samples_leaf=30, random_state=42)
-    tree.fit(train_features, train_labels)
-    fraud_column = tree.classes_.tolist().index(True)
-    print(f"Trained a depth-{tree.get_depth()} tree on {len(train_labels):,} transactions.")
-
-    validation_features, validation_labels = model_inputs(splits["validation"])
-    rule_validation = evaluate(validation_labels, score_go_rules(splits["validation"]))
-    validation_scores = tree.predict_proba(validation_features)[:, fraud_column]
-    threshold = choose_threshold(
-        validation_labels,
-        validation_scores,
-        rule_validation.legitimate_blocked / rule_validation.legitimate_total,
-    )
-    tree_validation = evaluate(validation_labels, validation_scores >= threshold)
-    print(f"Selected a blocking threshold of {threshold} on validation.")
-    print(
-        f"On validation, the tree blocked "
-        f"{tree_validation.legitimate_blocked}/{tree_validation.legitimate_total} legitimate purchases. "
-        f"The Go rules blocked {rule_validation.legitimate_blocked}."
-    )
-
-    test_features, test_labels = model_inputs(splits["test"])
-    rule_test = evaluate(test_labels, score_go_rules(splits["test"]))
-    test_scores = tree.predict_proba(test_features)[:, fraud_column]
-    tree_test = evaluate(test_labels, test_scores >= threshold)
-
-    print(f"\nHeld-out test set ({len(test_labels):,} synthetic transactions)")
+def print_comparison(title: str, results: list[tuple[str, Results]]) -> None:
+    print(f"\n{title}")
     print(f"{'Scorer':<16} {'Fraud caught (recall)':>22} {'Legitimate blocked':>22}")
-    for name, result in (("Go rules", rule_test), ("Decision tree", tree_test)):
+    for name, result in results:
         recall = count_and_rate(result.fraud_caught, result.fraud_total)
         false_positive_rate = count_and_rate(result.legitimate_blocked, result.legitimate_total)
         print(f"{name:<16} {recall:>22} {false_positive_rate:>22}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Compare trained fraud models with the Go rules.")
+    parser.add_argument(
+        "--dataset", type=Path, default=DEFAULT_OUTPUT, help="Generated JSON Lines dataset"
+    )
+    parser.add_argument("--include-forest", action="store_true", help="Include a random forest")
+    args = parser.parse_args()
+    splits = load_splits(args.dataset)
+
+    models: list[tuple[str, DecisionTreeClassifier | RandomForestClassifier]] = [
+        ("Decision tree", DecisionTreeClassifier(max_depth=3, min_samples_leaf=30, random_state=42))
+    ]
+    if args.include_forest:
+        models.append(
+            (
+                "Random forest",
+                RandomForestClassifier(
+                    n_estimators=200, max_depth=6, min_samples_leaf=30, random_state=42
+                ),
+            )
+        )
+
+    train_features, train_labels = model_inputs(splits["train"])
+    validation_features, validation_labels = model_inputs(splits["validation"])
+    rule_validation = evaluate(validation_labels, score_go_rules(splits["validation"]))
+    false_positive_limit = rule_validation.legitimate_blocked / rule_validation.legitimate_total
+    limit = count_and_rate(rule_validation.legitimate_blocked, rule_validation.legitimate_total)
+    print(f"Training set has {len(train_labels):,} synthetic transactions.")
+    print(f"The Go rules set the validation limit at {limit} legitimate purchases blocked.")
+
+    validation_results = [("Go rules", rule_validation)]
+    fitted_models = []
+    for name, model in models:
+        model.fit(train_features, train_labels)
+        fraud_column = model.classes_.tolist().index(True)
+        validation_scores = model.predict_proba(validation_features)[:, fraud_column]
+        threshold = choose_threshold(validation_labels, validation_scores, false_positive_limit)
+        result = evaluate(validation_labels, validation_scores >= threshold)
+        validation_results.append((name, result))
+        fitted_models.append((name, model, fraud_column, threshold))
+        print(f"{name} uses a blocking cutoff of {threshold} selected on validation.")
+
+    print_comparison(
+        f"Validation set ({len(validation_labels):,} synthetic transactions)",
+        validation_results,
+    )
+
+    test_features, test_labels = model_inputs(splits["test"])
+    test_results = [("Go rules", evaluate(test_labels, score_go_rules(splits["test"])))]
+    for name, model, fraud_column, threshold in fitted_models:
+        test_scores = model.predict_proba(test_features)[:, fraud_column]
+        test_results.append((name, evaluate(test_labels, test_scores >= threshold)))
+    print_comparison(f"Held-out test set ({len(test_labels):,} synthetic transactions)", test_results)
 
 
 if __name__ == "__main__":

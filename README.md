@@ -91,24 +91,25 @@ python -m venv .\model\.venv
 
 The generator uses seed `42` by default to reproduce the included file. Pass `--seed` and `--output` to create a new sample in a separate file.
 
-### Train the tree and compare it with the Go rules
+### Compare the decision tree, random forest, and Go rules
 
 From the project root in PowerShell, run the comparison with the existing Python environment and Go toolchain.
 
 ```powershell
-.\model\.venv\Scripts\python.exe .\model\train_decision_tree.py
+.\model\.venv\Scripts\python.exe .\model\train_decision_tree.py --include-forest
 ```
 
-The script fits a depth-limited decision tree on the training split. It chooses the cutoff on the validation split that catches the most fraud while blocking at most as many legitimate purchases as the Go rules. It then reports fraud recall and the false-positive rate for both scorers on the same held-out test split.
+The script fits a depth-limited decision tree and a 200-tree random forest on the same training split. Each model gets its own cutoff chosen on validation to catch the most fraud within the Go rules' limit on legitimate purchases blocked. The command reports fraud recall and the false-positive rate for all three scorers on the same held-out test split.
 
-The comparison calls the same Go scoring function used by the HTTP API. You can run it with both services stopped. Add `--dataset` followed by a JSON Lines path to evaluate a different dataset made by the generator.
+The comparison calls the same Go scoring function used by the HTTP API. You can run it with both services stopped. The original command runs the decision tree and Go comparison. Add `--dataset` followed by a JSON Lines path to evaluate a different dataset made by the generator.
 
-The default seed `42` dataset produced these results on the 900 held-out synthetic transactions.
+On validation, the Go rules set a limit of 61 legitimate blocks out of 855 purchases. The forest blocked 49 and caught 26 of 45 fraud cases. These are the results on the 900 held-out synthetic transactions from the default seed `42` dataset.
 
 | Scorer | Fraud caught | Legitimate purchases blocked |
 | --- | ---: | ---: |
 | Go rules | 25/45 (55.6%) | 70/855 (8.2%) |
 | Decision tree | 19/45 (42.2%) | 12/855 (1.4%) |
+| Random forest | 22/45 (48.9%) | 45/855 (5.3%) |
 
 ### Send a sample to Go
 
