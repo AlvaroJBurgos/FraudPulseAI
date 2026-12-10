@@ -1,6 +1,7 @@
 param(
     [string] $FraudUrl = 'http://127.0.0.1:8080',
-    [string] $ActionUrl = 'http://127.0.0.1:8081'
+    [string] $ActionUrl = 'http://127.0.0.1:8081',
+    [switch] $ExpectBoosting
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,13 +28,17 @@ $suspicious = @{
 }
 
 $approval = Send-Transaction $routine
-if ($approval.outcome -ne 'APPROVE' -or $approval.riskScore -ne 0) {
-    throw 'Expected the routine purchase to be approved with score 0.'
-}
-
 $block = Send-Transaction $suspicious
-if ($block.outcome -ne 'BLOCK' -or $block.riskScore -ne 100 -or $block.reasons.Count -ne 3) {
-    throw 'Expected the suspicious purchase to be blocked with score 100 and three reasons.'
+if ($approval.outcome -ne 'APPROVE' -or $block.outcome -ne 'BLOCK') {
+    throw 'Expected the routine purchase to be approved and the suspicious purchase to be blocked.'
+}
+if ($ExpectBoosting) {
+    if ($approval.reasons -notcontains 'GRADIENT_BOOSTING' -or $block.reasons -notcontains 'GRADIENT_BOOSTING') {
+        throw 'Expected both decisions to come from gradient boosting.'
+    }
+}
+elseif ($approval.riskScore -ne 0 -or $block.riskScore -ne 100 -or $block.reasons.Count -ne 3) {
+    throw 'Expected the rules to return score 0 for the approval and score 100 with three reasons for the block.'
 }
 
 $lookup = Invoke-RestMethod -Uri "$ActionUrl/decisions/$($suspicious.transactionId)"

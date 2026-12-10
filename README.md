@@ -1,6 +1,6 @@
 # FraudPulseAI
 
-A real-time fraud detection portfolio project that simulates payment authorization. A Go API scores synthetic transactions and a Spring Boot service records an `APPROVE` or `BLOCK` decision in memory. Restarting Spring Boot clears the decisions.
+A real-time fraud detection portfolio project that simulates payment authorization. A Go API sends synthetic transactions to a Python gradient boosting model or scores them with its built-in rules. Spring Boot records an `APPROVE` or `BLOCK` decision in memory. Restarting Spring Boot clears the decisions.
 
 ## Run locally
 
@@ -13,7 +13,35 @@ mvn -f action-processor/pom.xml spring-boot:run
 
 The setup script uses the JDK on your path. Pass `-JavaHome 'C:\path\to\jdk'` to select a different JDK for that terminal. It also picks up a portable Go installation extracted to `.tools/go`.
 
-In a second terminal, start Go.
+### Run the gradient boosting demo
+
+Set up the Python environment once. In a second terminal at the project root, export the trained model and its validation cutoff, then start the Python scorer. [Python setup](#set-up-python-and-regenerate-the-data)
+
+```powershell
+.\model\.venv\Scripts\python.exe .\model\train_decision_tree.py --export-boosting
+.\model\.venv\Scripts\python.exe .\model\serve_gradient_boosting.py
+```
+
+In a third terminal at the project root, start Go with the model scorer enabled.
+
+```powershell
+.\scripts\dev-env.ps1
+$env:FRAUD_MODEL_URL = 'http://127.0.0.1:8082/score'
+cd fraud-detection
+go run .
+```
+
+In another terminal at the project root, submit synthetic transactions and check the recorded outcomes.
+
+```powershell
+.\scripts\demo.ps1 -ExpectBoosting
+```
+
+The demo verifies an approval, a simulated block, the model's reason code, decision lookup, and retries. The export can be reused the next time you start the scorer. Re-export and restart Python to use a newly trained model.
+
+### Run the Go rule baseline
+
+With Spring Boot running, start Go in a terminal where `FRAUD_MODEL_URL` is unset.
 
 ```powershell
 .\scripts\dev-env.ps1
@@ -28,7 +56,7 @@ From the project root in a third terminal, submit synthetic transactions and ver
 .\scripts\demo.ps1
 ```
 
-The demo checks an approval, a simulated block, decision lookup, and retries. Go listens on `127.0.0.1:8080` and Spring Boot on `127.0.0.1:8081`.
+Go listens on `127.0.0.1:8080`, Spring Boot on `127.0.0.1:8081`, and the local Python scorer on `127.0.0.1:8082`.
 
 ## Local data flow
 
@@ -36,10 +64,17 @@ The demo checks an approval, a simulated block, decision lookup, and retries. Go
 sequenceDiagram
     participant Client as Transaction simulator
     participant Go as Go fraud detection API
+    participant Python as Python gradient boosting scorer
     participant Spring as Spring Boot action processor
     participant Store as In-memory decision store
     Client->>Go: POST /transactions
-    Go->>Go: Validate input and score the transaction
+    Go->>Go: Validate input
+    alt Gradient boosting enabled
+        Go->>Python: POST /score
+        Python-->>Go: Fraud score and block flag
+    else Go rule baseline
+        Go->>Go: Apply rules
+    end
     Go->>Spring: POST /decisions
     Spring->>Store: Record or retrieve by transaction ID
     Store-->>Spring: Recorded decision
@@ -47,7 +82,7 @@ sequenceDiagram
     Go-->>Client: 200 with outcome, score, and reasons
 ```
 
-The API accepts a transaction ID, an amount in USD cents, the billing and purchase country codes, and a flag for a new device. For example, a `POST /transactions` with this body produces `BLOCK` and a risk score of 100.
+The API accepts a transaction ID, an amount in USD cents, the billing and purchase country codes, and a flag for a new device. Submit this body to `POST /transactions` to test a block.
 
 ```json
 {
@@ -59,13 +94,17 @@ The API accepts a transaction ID, an amount in USD cents, the billing and purcha
 }
 ```
 
+When gradient boosting is enabled, Python uses the saved cutoff to make the decision. Go displays the model's score as a whole percentage and tags the result `GRADIENT_BOOSTING`.
+
+The Go rule baseline adds points for each matching signal and returns `BLOCK` at 60 points or higher.
+
 | Signal | Points |
 | --- | ---: |
 | Amount of USD 1,000 or more | 40 |
 | Billing and purchase countries differ | 35 |
 | New device | 25 |
 
-A score of 60 or higher produces `BLOCK`. The rules are a baseline for the synthetic demo. Spring Boot returns the original decision when the same transaction is submitted again. A different transaction with the same ID receives HTTP 409. If Spring Boot is unavailable, Go returns HTTP 503. The caller can retry with the same transaction ID.
+Spring Boot returns the original decision when the same transaction is submitted again. A different transaction with the same ID receives HTTP 409. If the configured model scorer or Spring Boot is unavailable, Go returns HTTP 503. The caller can retry with the same transaction ID.
 
 ## Synthetic data for model development
 
@@ -101,7 +140,7 @@ From the project root in PowerShell, run the comparison with the existing Python
 
 The command fits a depth-limited decision tree, a 200-tree random forest, and 100 rounds of histogram gradient boosting on the same training split. Each model gets its own cutoff chosen on validation to catch the most fraud within the Go rules' limit on legitimate purchases blocked. The command reports fraud recall and the false-positive rate for all four scorers on the same held-out test split.
 
-The comparison calls the same Go scoring function used by the HTTP API. You can run it with both services stopped. The original command runs the decision tree and Go comparison. Add `--dataset` followed by a JSON Lines path to evaluate a different dataset made by the generator.
+The comparison calls the same Go scoring function as the HTTP API's rule baseline. You can run it with all services stopped. The command with no flags runs the decision tree and Go comparison. Add `--dataset` followed by a JSON Lines path to evaluate a different dataset made by the generator.
 
 On validation, the Go rules set a limit of 61 legitimate blocks out of 855 purchases. The forest blocked 49 and caught 26 of 45 fraud cases. Boosting blocked 55 and caught 28. These are the results on the 900 held-out synthetic transactions from the default seed `42` dataset.
 
@@ -114,7 +153,7 @@ On validation, the Go rules set a limit of 61 legitimate blocks out of 855 purch
 
 ### Send a sample to Go
 
-With the Go and Spring Boot services running, submit the nested `transaction` object and inspect its simulated label alongside the rule decision.
+With the local services running, submit the nested `transaction` object and inspect its simulated label alongside the recorded decision.
 
 ```powershell
 $sample = Get-Content .\model\data\synthetic_transactions.jsonl -TotalCount 1 | ConvertFrom-Json
@@ -150,4 +189,4 @@ For the cloud flow, measure from submission until a stored decision is visible, 
 
 ### Local benchmark result
 
-One minute on Windows with Go 1.26.11, Java 25.0.2, and k6 2.4.0 produced 1,001 decisions on synthetic transactions. Every outcome matched its test case, with zero HTTP errors and zero dropped iterations. The p95 latency was 20.67 ms and the p99 was 58.9 ms. These timings cover the local HTTP path, including scoring and in-memory recording.
+One minute on Windows with the Go rule baseline, Java 25.0.2, and k6 2.4.0 produced 1,001 decisions on synthetic transactions. Every outcome matched its test case, with zero HTTP errors and zero dropped iterations. The p95 latency was 20.67 ms and the p99 was 58.9 ms. These timings cover the local HTTP path, including scoring and in-memory recording.

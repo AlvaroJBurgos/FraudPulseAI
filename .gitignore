@@ -4,3 +4,4 @@
 /fraud-detection/fraud-detection.exe
 /model/.venv/
 /model/__pycache__/
+/model/.artifacts/

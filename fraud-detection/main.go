@@ -15,6 +15,8 @@ import (
 
 var errTransactionConflict = errors.New("transaction ID already used with different details")
 
+type transactionScorer func(context.Context, transaction) (decision, error)
+
 type decisionProposal struct {
 	Transaction transaction `json:"transaction"`
 	Decision    decision    `json:"decision"`
@@ -38,8 +40,15 @@ func main() {
 	}
 
 	client := &http.Client{Timeout: 2 * time.Second}
+	score := func(_ context.Context, tx transaction) (decision, error) {
+		return assess(tx), nil
+	}
+	if modelURL := os.Getenv("FRAUD_MODEL_URL"); modelURL != "" {
+		score = scoreWithGradientBoosting(client, modelURL)
+		log.Print("gradient boosting scoring enabled")
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /transactions", submitTransaction(client, decisionsURL))
+	mux.HandleFunc("POST /transactions", submitTransaction(client, decisionsURL, score))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -56,7 +65,7 @@ func main() {
 	log.Fatal(server.ListenAndServe())
 }
 
-func submitTransaction(client *http.Client, decisionsURL string) http.HandlerFunc {
+func submitTransaction(client *http.Client, decisionsURL string, score transactionScorer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4_096))
 		decoder.DisallowUnknownFields()
@@ -71,7 +80,13 @@ func submitTransaction(client *http.Client, decisionsURL string) http.HandlerFun
 			return
 		}
 
-		result, err := recordDecision(r.Context(), client, decisionsURL, tx)
+		proposed, err := score(r.Context(), tx)
+		if err != nil {
+			log.Printf("score transaction: %v", err)
+			http.Error(w, "model scorer unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		result, err := recordDecision(r.Context(), client, decisionsURL, tx, proposed)
 		if errors.Is(err, errTransactionConflict) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -89,18 +104,21 @@ func submitTransaction(client *http.Client, decisionsURL string) http.HandlerFun
 	}
 }
 
-func recordDecision(ctx context.Context, client *http.Client, url string, tx transaction) (decision, error) {
-	body, err := json.Marshal(decisionProposal{Transaction: tx, Decision: assess(tx)})
+func postJSON(ctx context.Context, client *http.Client, url string, value any) (*http.Response, error) {
+	body, err := json.Marshal(value)
 	if err != nil {
-		return decision{}, err
+		return nil, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return decision{}, err
+		return nil, err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	return client.Do(request)
+}
 
-	response, err := client.Do(request)
+func recordDecision(ctx context.Context, client *http.Client, url string, tx transaction, proposed decision) (decision, error) {
+	response, err := postJSON(ctx, client, url, decisionProposal{Transaction: tx, Decision: proposed})
 	if err != nil {
 		return decision{}, err
 	}

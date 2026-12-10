@@ -5,7 +5,9 @@ import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from joblib import dump
 from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import confusion_matrix, roc_curve
 from sklearn.tree import DecisionTreeClassifier
@@ -14,6 +16,7 @@ from generate_transactions import DEFAULT_OUTPUT
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_BOOSTING_ARTIFACT = PROJECT_ROOT / "model" / ".artifacts" / "gradient-boosting.joblib"
 
 
 @dataclass(frozen=True)
@@ -44,19 +47,17 @@ def load_splits(path: Path) -> dict[str, list[dict]]:
     return splits
 
 
+def transaction_features(tx: dict) -> list[int | bool]:
+    return [
+        tx["amountCents"],
+        tx["billingCountry"] != tx["purchaseCountry"],
+        tx["newDevice"],
+    ]
+
+
 def model_inputs(rows: list[dict]) -> tuple[list[list[int | bool]], list[bool]]:
-    features = []
-    labels = []
-    for row in rows:
-        tx = row["transaction"]
-        features.append(
-            [
-                tx["amountCents"],
-                tx["billingCountry"] != tx["purchaseCountry"],
-                tx["newDevice"],
-            ]
-        )
-        labels.append(row["isFraud"])
+    features = [transaction_features(row["transaction"]) for row in rows]
+    labels = [row["isFraud"] for row in rows]
     return features, labels
 
 
@@ -130,6 +131,7 @@ def main() -> None:
     )
     parser.add_argument("--include-forest", action="store_true", help="Include a random forest")
     parser.add_argument("--include-boosting", action="store_true", help="Include gradient boosting")
+    parser.add_argument("--export-boosting", action="store_true", help="Save gradient boosting for local scoring")
     args = parser.parse_args()
     splits = load_splits(args.dataset)
 
@@ -147,7 +149,7 @@ def main() -> None:
                 ),
             )
         )
-    if args.include_boosting:
+    if args.include_boosting or args.export_boosting:
         models.append(
             (
                 "Gradient boosting",
@@ -192,6 +194,19 @@ def main() -> None:
         test_scores = model.predict_proba(test_features)[:, fraud_column]
         test_results.append((name, evaluate(test_labels, test_scores >= threshold)))
     print_comparison(f"Held-out test set ({len(test_labels):,} synthetic transactions)", test_results)
+
+    if args.export_boosting:
+        model, threshold = next(
+            (model, threshold) for _, model, _, threshold in fitted_models
+            if isinstance(model, HistGradientBoostingClassifier)
+        )
+        path = DEFAULT_BOOSTING_ARTIFACT
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=path.parent) as directory:
+            temporary_path = Path(directory) / path.name
+            dump({"model": model, "threshold": threshold}, temporary_path)
+            temporary_path.replace(path)
+        print(f"Saved the gradient boosting model and validation cutoff to {path}.")
 
 
 if __name__ == "__main__":
