@@ -1,0 +1,6 @@
+# Install in the same Python 3.14 environment as the gradient boosting scorer.
+langchain-core==1.9.3
+langchain-openai==1.8.8
+langsmith==0.16.10
+openai==3.66.0
+pydantic==2.14.4

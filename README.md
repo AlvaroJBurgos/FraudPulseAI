@@ -39,6 +39,22 @@ In another terminal at the project root, submit synthetic transactions and check
 
 The demo verifies an approval, a simulated block, the model's reason code, decision lookup, and retries. The export can be reused the next time you start the scorer. Re-export and restart Python to use a newly trained model.
 
+### Review a recorded purchase
+
+Use LM Studio or Ollama to serve a chat model with structured output. The review uses its OpenAI-compatible API. [LM Studio setup](https://lmstudio.ai/docs/developer/openai-compat/structured-output) · [Ollama setup](https://docs.ollama.com/api/openai-compatibility)
+
+From the project root, install the review dependencies, then enter the `suspicious-...` transaction ID printed by the gradient boosting demo. Keep Spring Boot running so the command can read the saved purchase and decision.
+
+```powershell
+.\model\.venv\Scripts\python.exe -m pip install -r .\model\requirements-review.txt
+$transactionId = Read-Host 'Blocked transaction ID'
+.\model\.venv\Scripts\python.exe .\model\review_transaction.py $transactionId
+```
+
+The command defaults to LM Studio at `http://127.0.0.1:1234/v1`. For Ollama, pass `--model-url http://127.0.0.1:11434/v1`. The command uses the model automatically if the server lists one. Pass `--model` with a chat model ID when the server lists several. The corresponding environment variables are `FRAUD_REVIEW_MODEL_URL` and `FRAUD_REVIEW_MODEL`. For a server configured with authentication, set `FRAUD_REVIEW_API_KEY`.
+
+Spring Boot records the model probability and cutoff with the transaction when gradient boosting supplies them. The review command summarizes those saved facts and uses LangChain to generate questions for the analyst to ask. Analysts run it on demand after the payment decision.
+
 ### Run the Go rule baseline
 
 With Spring Boot running, start Go in a terminal where `FRAUD_MODEL_URL` is unset.
@@ -174,12 +190,12 @@ flowchart LR
     action -->|"Commit decision"| store
     client -->|"Read outcome"| action
     action -->|"Decision event"| notifications["Cloud Run notification function"]
-    action -->|"Reason codes for review"| review["LangChain analyst assistant"]
+    action -->|"Recorded case for review"| review["LangChain analyst assistant"]
 ```
 
 Terraform will provision Google Cloud Pub/Sub and Google Kubernetes Engine for the Go and Spring Boot services. A transaction stays pending until the action processor commits a decision. A retry or redelivery uses the original transaction ID. The worker acknowledges the Pub/Sub message after the decision is saved. The Pub/Sub emulator will support local integration tests. [Google Cloud Pub/Sub emulator](https://docs.cloud.google.com/pubsub/docs/emulator)
 
-The scoring rules provide an initial benchmark for evaluating a trained classifier on labeled transactions. LangChain can turn reason codes into an explanation for analysts reviewing a decision. [LangChain overview](https://docs.langchain.com/oss/python/langchain/overview)
+The scoring rules provide an initial benchmark for evaluating a trained classifier on labeled transactions. The LangChain review command summarizes recorded cases for analysts. [LangChain overview](https://docs.langchain.com/oss/python/langchain/overview)
 
 ## Performance and fraud metrics
 

@@ -35,6 +35,7 @@ type decision struct {
 	Outcome       string   `json:"outcome"`
 	RiskScore     int      `json:"riskScore"`
 	Reasons       []string `json:"reasons"`
+	modelScore    *modelScore
 }
 
 func assess(tx transaction) decision {

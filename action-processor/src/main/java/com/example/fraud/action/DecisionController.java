@@ -41,11 +41,20 @@ class DecisionController {
 
     @GetMapping("/{transactionId}")
     Decision find(@PathVariable("transactionId") String transactionId) {
+        return findProposal(transactionId).decision();
+    }
+
+    @GetMapping("/{transactionId}/review")
+    Proposal review(@PathVariable("transactionId") String transactionId) {
+        return findProposal(transactionId);
+    }
+
+    private Proposal findProposal(String transactionId) {
         Proposal existing = decisions.get(transactionId);
         if (existing == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Decision not found");
         }
-        return existing.decision();
+        return existing;
     }
 
     record Transaction(String transactionId, long amountCents, String billingCountry,
@@ -55,5 +64,7 @@ class DecisionController {
 
     record Decision(String transactionId, Outcome outcome, int riskScore, List<String> reasons) {}
 
-    record Proposal(Transaction transaction, Decision decision) {}
+    record ModelScore(double probability, Double threshold) {}
+
+    record Proposal(Transaction transaction, Decision decision, ModelScore modelScore) {}
 }

@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from joblib import load
@@ -36,7 +37,11 @@ def scoring_handler(model, threshold: float) -> type[BaseHTTPRequestHandler]:
                 return
 
             body = json.dumps(
-                {"probability": probability, "block": probability >= threshold}
+                {
+                    "probability": probability,
+                    "block": probability >= threshold,
+                    "threshold": threshold if math.isfinite(threshold) else None,
+                }
             ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")

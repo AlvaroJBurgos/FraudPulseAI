@@ -20,6 +20,7 @@ type transactionScorer func(context.Context, transaction) (decision, error)
 type decisionProposal struct {
 	Transaction transaction `json:"transaction"`
 	Decision    decision    `json:"decision"`
+	ModelScore  *modelScore `json:"modelScore,omitempty"`
 }
 
 func main() {
@@ -118,7 +119,11 @@ func postJSON(ctx context.Context, client *http.Client, url string, value any) (
 }
 
 func recordDecision(ctx context.Context, client *http.Client, url string, tx transaction, proposed decision) (decision, error) {
-	response, err := postJSON(ctx, client, url, decisionProposal{Transaction: tx, Decision: proposed})
+	response, err := postJSON(ctx, client, url, decisionProposal{
+		Transaction: tx,
+		Decision:    proposed,
+		ModelScore:  proposed.modelScore,
+	})
 	if err != nil {
 		return decision{}, err
 	}
