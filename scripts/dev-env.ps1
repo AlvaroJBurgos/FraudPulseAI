@@ -15,6 +15,9 @@ if (-not $JavaHome -or -not (Test-Path -LiteralPath (Join-Path $JavaHome 'bin\ja
 $env:JAVA_HOME = $JavaHome
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $env:FRAUD_DB_PATH) {
+    $env:FRAUD_DB_PATH = Join-Path $projectRoot 'action-processor\fraudpulse.sqlite'
+}
 foreach ($directory in '.tools\go\bin', '.tools\k6', '.tools\google-cloud-sdk\bin') {
     $toolPath = Join-Path $projectRoot $directory
     if ((Test-Path -LiteralPath $toolPath -PathType Container) -and ($env:Path -split ';' -notcontains $toolPath)) {

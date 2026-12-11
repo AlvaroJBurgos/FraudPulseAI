@@ -1,5 +1,7 @@
 /.tools/
 /action-processor/target/
+/action-processor/fraudpulse.sqlite*
+/fraudpulse.sqlite*
 /fraud-detection/fraud-detection
 /fraud-detection/fraud-detection.exe
 /model/.venv/

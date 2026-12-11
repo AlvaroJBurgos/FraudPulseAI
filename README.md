@@ -1,6 +1,6 @@
 # FraudPulseAI
 
-A real-time fraud detection portfolio project that simulates payment authorization. A Go API sends synthetic transactions to a Python gradient boosting model or scores them with its built-in rules. Spring Boot records an `APPROVE` or `BLOCK` decision in memory. Restarting Spring Boot clears the decisions.
+A real-time fraud detection portfolio project that simulates payment authorization. A Go API sends synthetic transactions to a Python gradient boosting model or scores them with its built-in rules. Spring Boot saves the original transaction and its `APPROVE` or `BLOCK` decision in a local SQLite database.
 
 ## Run locally
 
@@ -12,6 +12,8 @@ mvn -f action-processor/pom.xml spring-boot:run
 ```
 
 The setup script uses the JDK on your path. Pass `-JavaHome 'C:\path\to\jdk'` to select a different JDK for that terminal. It also picks up a portable Go installation extracted to `.tools/go`.
+
+Spring Boot creates the SQLite database on startup. The setup script points it to `action-processor/fraudpulse.sqlite` so it uses the same file across restarts. Set `FRAUD_DB_PATH` before startup to use a different local file.
 
 ### Run the gradient boosting demo
 
@@ -72,6 +74,18 @@ $env:PUBSUB_EMULATOR_HOST = '127.0.0.1:8085'
 ```
 
 The script sends the same $1,500 purchase twice with one transaction ID. It waits for the worker to process both Pub/Sub messages and checks that Spring Boot keeps the original `BLOCK` decision and its saved cutoff. The worker acknowledges valid transactions after Spring Boot accepts the decision. Temporary scoring or recording failures can be retried by Pub/Sub.
+
+### Verify the decision after a restart
+
+Save the transaction ID printed by the Pub/Sub demo, then stop and restart Spring Boot using the commands above. Keep the emulator, worker, and scorer running. From the project root, fetch the saved decision before replaying the purchase with the same ID.
+
+```powershell
+$transactionId = Read-Host 'Blocked transaction ID'
+Invoke-RestMethod -Uri "http://127.0.0.1:8081/decisions/$transactionId/review"
+.\scripts\pubsub-demo.ps1 -TransactionId $transactionId
+```
+
+The database uses the transaction ID as its primary key. Identical retries return the first decision with its original transaction facts, model score, and cutoff. [SQLite conflict handling](https://www.sqlite.org/lang_upsert.html)
 
 Use the transaction ID printed by the script to request a LangChain review after the decision is saved.
 

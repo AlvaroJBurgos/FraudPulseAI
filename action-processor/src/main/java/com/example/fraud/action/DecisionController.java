@@ -1,8 +1,6 @@
 package com.example.fraud.action;
 
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,7 +14,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/decisions")
 class DecisionController {
-    private final ConcurrentMap<String, Proposal> decisions = new ConcurrentHashMap<>();
+    private final DecisionStore decisions;
+
+    DecisionController(DecisionStore decisions) {
+        this.decisions = decisions;
+    }
 
     @PostMapping
     Decision record(@RequestBody Proposal proposal) {
@@ -29,14 +31,11 @@ class DecisionController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid decision proposal");
         }
 
-        Proposal existing = decisions.putIfAbsent(id, proposal);
-        if (existing == null) {
-            return proposal.decision();
-        }
-        if (!existing.transaction().equals(proposal.transaction())) {
+        Proposal saved = decisions.saveOnce(proposal);
+        if (!saved.transaction().equals(proposal.transaction())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Transaction ID already used");
         }
-        return existing.decision();
+        return saved.decision();
     }
 
     @GetMapping("/{transactionId}")
@@ -50,11 +49,8 @@ class DecisionController {
     }
 
     private Proposal findProposal(String transactionId) {
-        Proposal existing = decisions.get(transactionId);
-        if (existing == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Decision not found");
-        }
-        return existing;
+        return decisions.find(transactionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Decision not found"));
     }
 
     record Transaction(String transactionId, long amountCents, String billingCountry,
