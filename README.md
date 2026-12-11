@@ -15,6 +15,34 @@ The build pulls Docker Official Images from Amazon ECR Public. The scorer image 
 
 Run `docker compose down` when you finish. The named volume keeps the saved decisions for the next run. [Docker volume lifecycle](https://docs.docker.com/engine/storage/volumes/#a-volumes-lifecycle)
 
+## Run on Rancher Desktop Kubernetes
+
+With Kubernetes enabled and the Moby engine selected in Rancher Desktop, run these commands from the project root. The manifest uses the locally built images. [Rancher Desktop local images](https://docs.rancherdesktop.io/tutorials/working-with-images/)
+
+```powershell
+docker compose build
+kubectl --context rancher-desktop apply -f k8s/local.yaml
+kubectl --context rancher-desktop -n fraudpulse wait --for=condition=available deployment --all --timeout=180s
+```
+
+In two separate PowerShell terminals, forward the Go and Spring Boot services to localhost.
+
+```powershell
+kubectl --context rancher-desktop -n fraudpulse port-forward service/fraud-detection 18080:8080
+```
+
+```powershell
+kubectl --context rancher-desktop -n fraudpulse port-forward service/action-processor 18081:8081
+```
+
+From the project root, run the same demo against those ports.
+
+```powershell
+.\scripts\demo.ps1 -ExpectBoosting -FraudUrl http://127.0.0.1:18080 -ActionUrl http://127.0.0.1:18081
+```
+
+The `fraudpulse` namespace contains all three services. Spring Boot uses a persistent volume claim for the SQLite file and runs one replica. The claim keeps the decision when Kubernetes replaces the Spring Boot Pod. After rebuilding the local images for a code change, run `kubectl --context rancher-desktop -n fraudpulse rollout restart deployment` to replace the running Pods. [K3s local storage](https://docs.k3s.io/add-ons/storage)
+
 ## Run locally
 
 Use Go 1.26 or newer, a JDK 17 or newer, and Maven 3.6.3 or newer. From the project root, start Spring Boot in PowerShell.

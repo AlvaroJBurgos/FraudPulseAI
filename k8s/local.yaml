@@ -1,0 +1,160 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fraudpulse
+  labels:
+    app.kubernetes.io/part-of: fraudpulse
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: decisions
+  namespace: fraudpulse
+spec:
+  storageClassName: local-path
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: action-processor
+  namespace: fraudpulse
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: action-processor
+  template:
+    metadata:
+      labels:
+        app: action-processor
+    spec:
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: action-processor
+          image: fraudpulse-action-processor:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8081
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+          volumeMounts:
+            - name: decisions
+              mountPath: /data
+      volumes:
+        - name: decisions
+          persistentVolumeClaim:
+            claimName: decisions
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: action-processor
+  namespace: fraudpulse
+spec:
+  selector:
+    app: action-processor
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scorer
+  namespace: fraudpulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: scorer
+  template:
+    metadata:
+      labels:
+        app: scorer
+    spec:
+      containers:
+        - name: scorer
+          image: fraudpulse-scorer:latest
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 8082
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scorer
+  namespace: fraudpulse
+spec:
+  selector:
+    app: scorer
+  ports:
+    - name: http
+      port: 8082
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fraud-detection
+  namespace: fraudpulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fraud-detection
+  template:
+    metadata:
+      labels:
+        app: fraud-detection
+    spec:
+      containers:
+        - name: fraud-detection
+          image: fraudpulse-fraud-detection:latest
+          imagePullPolicy: Never
+          env:
+            - name: ACTION_DECISIONS_URL
+              value: http://action-processor:8081/decisions
+            - name: FRAUD_MODEL_URL
+              value: http://scorer:8082/score
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 3
+            timeoutSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fraud-detection
+  namespace: fraudpulse
+spec:
+  selector:
+    app: fraud-detection
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
