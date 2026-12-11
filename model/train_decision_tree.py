@@ -61,17 +61,23 @@ def model_inputs(rows: list[dict]) -> tuple[list[list[int | bool]], list[bool]]:
     return features, labels
 
 
-def score_go_rules(rows: list[dict]) -> list[bool]:
-    go_name = "go.exe" if os.name == "nt" else "go"
-    portable_go = PROJECT_ROOT / ".tools" / "go" / "bin" / go_name
-    go = str(portable_go) if portable_go.is_file() else shutil.which("go")
-    if go is None:
-        raise RuntimeError("Make Go 1.26 or later available on PATH or under .tools/go")
+def score_go_rules(rows: list[dict], go_scorer: Path | None = None) -> list[bool]:
+    if go_scorer is None:
+        go_name = "go.exe" if os.name == "nt" else "go"
+        portable_go = PROJECT_ROOT / ".tools" / "go" / "bin" / go_name
+        go = str(portable_go) if portable_go.is_file() else shutil.which("go")
+        if go is None:
+            raise RuntimeError("Make Go 1.26 or later available on PATH or under .tools/go")
+        command = [go, "run", ".", "score-jsonl"]
+        work_directory = PROJECT_ROOT / "fraud-detection"
+    else:
+        command = [str(go_scorer.resolve()), "score-jsonl"]
+        work_directory = PROJECT_ROOT
 
     payload = "".join(json.dumps(row["transaction"]) + "\n" for row in rows)
     process = subprocess.run(
-        [go, "run", ".", "score-jsonl"],
-        cwd=PROJECT_ROOT / "fraud-detection",
+        command,
+        cwd=work_directory,
         input=payload,
         stdout=subprocess.PIPE,
         encoding="utf-8",
@@ -132,6 +138,7 @@ def main() -> None:
     parser.add_argument("--include-forest", action="store_true", help="Include a random forest")
     parser.add_argument("--include-boosting", action="store_true", help="Include gradient boosting")
     parser.add_argument("--export-boosting", action="store_true", help="Save gradient boosting for local scoring")
+    parser.add_argument("--go-scorer", type=Path, help="Prebuilt Go service executable for the rule baseline")
     args = parser.parse_args()
     splits = load_splits(args.dataset)
 
@@ -165,7 +172,7 @@ def main() -> None:
 
     train_features, train_labels = model_inputs(splits["train"])
     validation_features, validation_labels = model_inputs(splits["validation"])
-    rule_validation = evaluate(validation_labels, score_go_rules(splits["validation"]))
+    rule_validation = evaluate(validation_labels, score_go_rules(splits["validation"], args.go_scorer))
     false_positive_limit = rule_validation.legitimate_blocked / rule_validation.legitimate_total
     limit = count_and_rate(rule_validation.legitimate_blocked, rule_validation.legitimate_total)
     print(f"Training set has {len(train_labels):,} synthetic transactions.")
@@ -189,7 +196,8 @@ def main() -> None:
     )
 
     test_features, test_labels = model_inputs(splits["test"])
-    test_results = [("Go rules", evaluate(test_labels, score_go_rules(splits["test"])))]
+    rule_test = evaluate(test_labels, score_go_rules(splits["test"], args.go_scorer))
+    test_results = [("Go rules", rule_test)]
     for name, model, fraud_column, threshold in fitted_models:
         test_scores = model.predict_proba(test_features)[:, fraud_column]
         test_results.append((name, evaluate(test_labels, test_scores >= threshold)))

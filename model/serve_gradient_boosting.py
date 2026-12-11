@@ -54,7 +54,8 @@ def scoring_handler(model, threshold: float) -> type[BaseHTTPRequestHandler]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the locally trained gradient boosting model.")
-    parser.add_argument("--port", type=int, default=8082, help="Port on 127.0.0.1")
+    parser.add_argument("--host", default="127.0.0.1", help="Address to listen on")
+    parser.add_argument("--port", type=int, default=8082, help="Port to listen on")
     args = parser.parse_args()
     try:
         artifact = load(DEFAULT_BOOSTING_ARTIFACT)
@@ -62,8 +63,8 @@ def main() -> None:
         parser.exit(1, "Run train_decision_tree.py --export-boosting first.\n")
 
     handler = scoring_handler(artifact["model"], artifact["threshold"])
-    with threadpool_limits(limits=1, user_api="openmp"), HTTPServer(("127.0.0.1", args.port), handler) as server:
-        print(f"Gradient boosting scorer listening on http://127.0.0.1:{server.server_port}", flush=True)
+    with threadpool_limits(limits=1, user_api="openmp"), HTTPServer((args.host, args.port), handler) as server:
+        print(f"Gradient boosting scorer listening on http://{args.host}:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

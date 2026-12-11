@@ -1,0 +1,49 @@
+name: fraudpulse
+
+services:
+  fraud-detection:
+    build:
+      context: .
+      target: fraud-detection
+    environment:
+      ACTION_DECISIONS_URL: http://action-processor:8081/decisions
+      FRAUD_MODEL_URL: http://scorer:8082/score
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      action-processor:
+        condition: service_healthy
+      scorer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  action-processor:
+    build:
+      context: .
+      target: action-processor
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - decisions:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/8081"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  scorer:
+    build:
+      context: .
+      target: scorer
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8082/healthz', timeout=1).close()"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+volumes:
+  decisions:

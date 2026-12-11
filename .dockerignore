@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!fraud-detection/
+!fraud-detection/go.mod
+!fraud-detection/go.sum
+!fraud-detection/*.go
+!action-processor/
+!action-processor/pom.xml
+!action-processor/src/
+!action-processor/src/**
+!model/
+!model/requirements.txt
+!model/generate_transactions.py
+!model/train_decision_tree.py
+!model/serve_gradient_boosting.py
+!model/data/
+!model/data/synthetic_transactions.jsonl

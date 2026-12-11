@@ -2,6 +2,19 @@
 
 A real-time fraud detection portfolio project that simulates payment authorization. A Go API sends synthetic transactions to a Python gradient boosting model or scores them with its built-in rules. Spring Boot saves the original transaction and its `APPROVE` or `BLOCK` decision in a local SQLite database.
 
+## Run with Docker Compose
+
+Start Rancher Desktop with its Moby engine. From the project root in PowerShell, build and start the Go API, Python scorer, and Spring Boot, then run the demo. [Rancher Desktop container engine](https://docs.rancherdesktop.io/ui/preferences/container-engine/general/)
+
+```powershell
+docker compose up --build --wait
+.\scripts\demo.ps1 -ExpectBoosting
+```
+
+The build pulls Docker Official Images from Amazon ECR Public. The scorer image trains gradient boosting from the included synthetic dataset and saves the validation cutoff during the build. Go and Spring Boot are available on localhost ports 8080 and 8081. Spring Boot keeps the SQLite file in the Compose `decisions` volume, which survives a container recreation.
+
+Run `docker compose down` when you finish. The named volume keeps the saved decisions for the next run. [Docker volume lifecycle](https://docs.docker.com/engine/storage/volumes/#a-volumes-lifecycle)
+
 ## Run locally
 
 Use Go 1.26 or newer, a JDK 17 or newer, and Maven 3.6.3 or newer. From the project root, start Spring Boot in PowerShell.
