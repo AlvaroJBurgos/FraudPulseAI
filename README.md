@@ -39,11 +39,47 @@ In another terminal at the project root, submit synthetic transactions and check
 
 The demo verifies an approval, a simulated block, the model's reason code, decision lookup, and retries. The export can be reused the next time you start the scorer. Re-export and restart Python to use a newly trained model.
 
+### Run the Pub/Sub demo
+
+Start Spring Boot and the Python gradient boosting scorer using the commands above. Install the Google Cloud CLI, then run `gcloud components install beta pubsub-emulator` once. The development script also picks up a portable CLI extracted to `.tools/google-cloud-sdk`. [Google Cloud Pub/Sub emulator setup](https://docs.cloud.google.com/pubsub/docs/emulator)
+
+In another PowerShell terminal at the project root, start the emulator.
+
+```powershell
+.\scripts\dev-env.ps1
+$env:CLOUDSDK_CONFIG = Join-Path $PWD.Path '.tools\gcloud-config'
+gcloud beta emulators pubsub start --project=fraudpulse-local --host-port=127.0.0.1:8085
+```
+
+In a new terminal at the project root, create the topic and subscription, then start the Go worker.
+
+```powershell
+.\scripts\dev-env.ps1
+$env:PUBSUB_EMULATOR_HOST = '127.0.0.1:8085'
+$env:FRAUD_MODEL_URL = 'http://127.0.0.1:8082/score'
+New-Item -ItemType Directory -Force .tools | Out-Null
+Set-Location .\fraud-detection
+go run . pubsub-init
+go run . pubsub-worker 2>&1 | Tee-Object -FilePath ..\.tools\pubsub-worker.log
+```
+
+From the project root in another terminal, run the duplicate-delivery check.
+
+```powershell
+.\scripts\dev-env.ps1
+$env:PUBSUB_EMULATOR_HOST = '127.0.0.1:8085'
+.\scripts\pubsub-demo.ps1
+```
+
+The script sends the same $1,500 purchase twice with one transaction ID. It waits for the worker to process both Pub/Sub messages and checks that Spring Boot keeps the original `BLOCK` decision and its saved cutoff. The worker acknowledges valid transactions after Spring Boot accepts the decision. Temporary scoring or recording failures can be retried by Pub/Sub.
+
+Use the transaction ID printed by the script to request a LangChain review after the decision is saved.
+
 ### Review a recorded purchase
 
 Use LM Studio or Ollama to serve a chat model with structured output. The review uses its OpenAI-compatible API. [LM Studio setup](https://lmstudio.ai/docs/developer/openai-compat/structured-output) · [Ollama setup](https://docs.ollama.com/api/openai-compatibility)
 
-From the project root, install the review dependencies, then enter the `suspicious-...` transaction ID printed by the gradient boosting demo. Keep Spring Boot running so the command can read the saved purchase and decision.
+From the project root, install the review dependencies, then enter the blocked transaction ID printed by either demo. Keep Spring Boot running so the command can read the saved purchase and decision.
 
 ```powershell
 .\model\.venv\Scripts\python.exe -m pip install -r .\model\requirements-review.txt
@@ -193,7 +229,7 @@ flowchart LR
     action -->|"Recorded case for review"| review["LangChain analyst assistant"]
 ```
 
-Terraform will provision Google Cloud Pub/Sub and Google Kubernetes Engine for the Go and Spring Boot services. A transaction stays pending until the action processor commits a decision. A retry or redelivery uses the original transaction ID. The worker acknowledges the Pub/Sub message after the decision is saved. The Pub/Sub emulator will support local integration tests. [Google Cloud Pub/Sub emulator](https://docs.cloud.google.com/pubsub/docs/emulator)
+Terraform will provision Google Cloud Pub/Sub and Google Kubernetes Engine for the Go and Spring Boot services. A transaction stays pending until the action processor commits a decision. A retry or redelivery uses the original transaction ID. The local Go worker exercises this message flow with the Pub/Sub emulator. [Google Cloud Pub/Sub emulator](https://docs.cloud.google.com/pubsub/docs/emulator)
 
 The scoring rules provide an initial benchmark for evaluating a trained classifier on labeled transactions. The LangChain review command summarizes recorded cases for analysts. [LangChain overview](https://docs.langchain.com/oss/python/langchain/overview)
 

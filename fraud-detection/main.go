@@ -48,6 +48,16 @@ func main() {
 		score = scoreWithGradientBoosting(client, modelURL)
 		log.Print("gradient boosting scoring enabled")
 	}
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "pubsub-init", "pubsub-publish", "pubsub-worker":
+			if err := runPubSub(os.Args[1], client, decisionsURL, score); err != nil {
+				log.Fatal(err)
+			}
+			return
+		}
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /transactions", submitTransaction(client, decisionsURL, score))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -68,16 +78,9 @@ func main() {
 
 func submitTransaction(client *http.Client, decisionsURL string, score transactionScorer) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4_096))
-		decoder.DisallowUnknownFields()
-
-		var tx transaction
-		if err := decoder.Decode(&tx); err != nil || !tx.valid() {
-			http.Error(w, "invalid transaction", http.StatusBadRequest)
-			return
-		}
-		if decoder.Decode(new(any)) != io.EOF {
-			http.Error(w, "expected one transaction", http.StatusBadRequest)
+		tx, err := decodeTransaction(http.MaxBytesReader(w, r.Body, maxTransactionBytes))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 
@@ -103,6 +106,20 @@ func submitTransaction(client *http.Client, decisionsURL string, score transacti
 			log.Printf("send decision: %v", err)
 		}
 	}
+}
+
+func decodeTransaction(input io.Reader) (transaction, error) {
+	decoder := json.NewDecoder(input)
+	decoder.DisallowUnknownFields()
+
+	var tx transaction
+	if err := decoder.Decode(&tx); err != nil || !tx.valid() {
+		return transaction{}, errors.New("invalid transaction")
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return transaction{}, errors.New("expected one transaction")
+	}
+	return tx, nil
 }
 
 func postJSON(ctx context.Context, client *http.Client, url string, value any) (*http.Response, error) {

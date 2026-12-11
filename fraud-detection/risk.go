@@ -3,10 +3,11 @@ package main
 import "regexp"
 
 const (
-	highAmountCents = 100_000
-	blockScore      = 60
-	outcomeApprove  = "APPROVE"
-	outcomeBlock    = "BLOCK"
+	maxTransactionBytes = 4_096
+	highAmountCents     = 100_000
+	blockScore          = 60
+	outcomeApprove      = "APPROVE"
+	outcomeBlock        = "BLOCK"
 )
 
 var (

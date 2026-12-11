@@ -15,7 +15,7 @@ if (-not $JavaHome -or -not (Test-Path -LiteralPath (Join-Path $JavaHome 'bin\ja
 $env:JAVA_HOME = $JavaHome
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
-foreach ($directory in '.tools\go\bin', '.tools\k6') {
+foreach ($directory in '.tools\go\bin', '.tools\k6', '.tools\google-cloud-sdk\bin') {
     $toolPath = Join-Path $projectRoot $directory
     if ((Test-Path -LiteralPath $toolPath -PathType Container) -and ($env:Path -split ';' -notcontains $toolPath)) {
         $env:Path = "$toolPath;$env:Path"
