@@ -43,6 +43,10 @@ From the project root, run the same demo against those ports.
 
 The `fraudpulse` namespace contains all three services. Spring Boot uses a persistent volume claim for the SQLite file and runs one replica. The claim keeps the decision when Kubernetes replaces the Spring Boot Pod. After rebuilding the local images for a code change, run `kubectl --context rancher-desktop -n fraudpulse rollout restart deployment` to replace the running Pods. [K3s local storage](https://docs.k3s.io/add-ons/storage)
 
+## Plan Google Cloud infrastructure
+
+Use the [GKE and Artifact Registry Terraform guide](infra/gke/README.md) to preview the cloud resources and estimate their costs.
+
 ## Run locally
 
 Use Go 1.26 or newer, a JDK 17 or newer, and Maven 3.6.3 or newer. From the project root, start Spring Boot in PowerShell.
