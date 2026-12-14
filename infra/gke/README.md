@@ -14,10 +14,10 @@ Run from the repository root in PowerShell. Use `terraform` from your PATH or se
 
 ```powershell
 $terraform = 'terraform'
-& $terraform -chdir=infra/gke init -backend=false
-& $terraform -chdir=infra/gke fmt -check -recursive
-& $terraform -chdir=infra/gke validate
-& $terraform -chdir=infra/gke test -verbose
+& $terraform '-chdir=infra/gke' init -backend=false
+& $terraform '-chdir=infra/gke' fmt -check -recursive
+& $terraform '-chdir=infra/gke' validate
+& $terraform '-chdir=infra/gke' test -verbose
 ```
 
 `init` downloads the Google provider and uses the version selected in the lock file. `validate` checks the configuration against the provider schema. The test generates a plan using a mock provider and an example project ID. Expect **13 to add, 0 to change, 0 to destroy**. The additions are six API enablements, one VPC, one subnet, one node service account, two IAM grants, one Docker repository, and one GKE cluster. [Terraform provider mocking](https://developer.hashicorp.com/terraform/language/tests/mocking)
@@ -30,8 +30,8 @@ Once you have a billing-enabled project, run these commands from the repository 
 .\scripts\dev-env.ps1
 $projectId = Read-Host 'Google Cloud project ID'
 gcloud auth application-default login
-& $terraform -chdir=infra/gke plan -input=false "-var=project_id=$projectId" -out=review.tfplan
-& $terraform -chdir=infra/gke show -no-color review.tfplan
+& $terraform '-chdir=infra/gke' plan -input=false "-var=project_id=$projectId" '-out=review.tfplan'
+& $terraform '-chdir=infra/gke' show -no-color 'review.tfplan'
 ```
 
 The live plan uses the selected project and Terraform state to calculate the changes. `show` opens the saved plan for review. A plan previews changes and an apply provisions them. Keep the plan file local because it can contain sensitive configuration. [Terraform plan](https://developer.hashicorp.com/terraform/cli/commands/plan)
